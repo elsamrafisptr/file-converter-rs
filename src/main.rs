@@ -46,6 +46,8 @@ enum Cmd {
     },
     /// List presets (only those accepting every given file, if any).
     List { files: Vec<PathBuf> },
+    /// Report missing converters and how to install them; fails if a required one is missing.
+    Check,
     /// Ask which preset to use (macOS Finder Quick Action entry point), then convert.
     Pick {
         #[arg(required = true)]
@@ -159,6 +161,25 @@ fn run(cmd: Cmd, json: bool) -> Result<ExitCode, String> {
             }
             print(msg)
         }),
+        Cmd::Check => {
+            let missing = tools::missing();
+            let required = missing.iter().any(|(t, _)| *t != "LibreOffice"); // only needed for Office files
+            if json {
+                let list: Vec<_> = missing
+                    .iter()
+                    .map(|(t, why)| json!({ "tool": t, "needed_for": why, "optional": *t == "LibreOffice" }))
+                    .collect();
+                println!("{}", json!({ "ok": !required, "missing": list, "install": tools::install_hint() }));
+            } else if missing.is_empty() {
+                println!("All converters are installed.");
+            } else {
+                for (t, why) in &missing {
+                    println!("missing: {t} ({why})");
+                }
+                println!("Install them with: {}", tools::install_hint());
+            }
+            Ok(if required { ExitCode::FAILURE } else { ExitCode::SUCCESS })
+        }
         Cmd::Uninstall { .. } => integrate::uninstall().map(print),
         Cmd::Config => {
             println!("{}", preset::config_path().display());
