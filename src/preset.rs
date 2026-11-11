@@ -203,6 +203,15 @@ pub fn defaults() -> Config {
     toml::from_str(DEFAULT_PRESETS).expect("built-in presets are valid")
 }
 
+/// Preset for `convert --to`: default options, accepting every input a built-in preset converts to `output`.
+pub fn adhoc(output: Output) -> Preset {
+    let mut inputs: Vec<String> =
+        defaults().presets.into_iter().filter(|p| p.output == output).flat_map(|p| p.inputs).collect();
+    inputs.sort();
+    inputs.dedup();
+    Preset { name: format!("To {}", output.ext()), output, inputs, o: Options::default() }
+}
+
 /// TOML text for the presets, omitting options left at their default value.
 fn to_toml(cfg: &Config) -> Result<String, String> {
     let defaults = toml::Table::try_from(Options::default()).map_err(|e| e.to_string())?;
@@ -311,5 +320,12 @@ mod tests {
             assert_eq!((&a.name, a.output, &a.inputs), (&b.name, b.output, &b.inputs));
             assert!(a.o == b.o, "{}", a.name);
         }
+    }
+
+    #[test]
+    fn adhoc_accepts_what_builtin_presets_convert() {
+        let mp4 = adhoc(Output::Mp4);
+        assert!(mp4.accepts(Path::new("a.MOV")) && !mp4.accepts(Path::new("a.mp3")));
+        assert!(adhoc(Output::Png).accepts(Path::new("a.pdf")));
     }
 }

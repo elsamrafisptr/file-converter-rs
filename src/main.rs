@@ -31,10 +31,13 @@ struct Cli {
 
 #[derive(Subcommand)]
 enum Cmd {
-    /// Convert files with a preset.
+    /// Convert files with a preset, or to a file type with default settings.
     Convert {
-        #[arg(long, alias = "conversion-preset")]
-        preset: String,
+        #[arg(long, alias = "conversion-preset", required_unless_present = "to")]
+        preset: Option<String>,
+        /// Output type (mp4, mp3, jpg, pdf, …) with default settings, instead of a preset.
+        #[arg(long, conflicts_with = "preset", value_parser = parse_output)]
+        to: Option<preset::Output>,
         /// Write the converted files into this folder instead of the preset's location.
         #[arg(long, short)]
         output_dir: Option<PathBuf>,
@@ -69,6 +72,13 @@ enum Cmd {
     },
 }
 
+fn parse_output(s: &str) -> Result<preset::Output, String> {
+    let all = preset::Output::ALL;
+    all.into_iter()
+        .find(|o| o.ext().eq_ignore_ascii_case(s.trim_start_matches('.')))
+        .ok_or_else(|| format!("expected one of: {}", all.map(|o| o.ext()).join(", ")))
+}
+
 fn main() -> ExitCode {
     let cli = Cli::parse();
     QUIET.store(cli.json || from_shell(), Ordering::Relaxed);
@@ -99,12 +109,20 @@ fn run(cmd: Cmd, json: bool) -> Result<ExitCode, String> {
     }
     let cfg = preset::load()?;
     match cmd {
-        Cmd::Convert { preset, output_dir, files } => {
-            let p = cfg
-                .presets
-                .iter()
-                .find(|p| p.name.eq_ignore_ascii_case(&preset))
-                .ok_or_else(|| format!("no preset named '{preset}' (see `file-converter list`)"))?;
+        Cmd::Convert { preset, to, output_dir, files } => {
+            let adhoc;
+            let p = match (preset, to) {
+                (Some(name), _) => cfg
+                    .presets
+                    .iter()
+                    .find(|p| p.name.eq_ignore_ascii_case(&name))
+                    .ok_or_else(|| format!("no preset named '{name}' (see `file-converter list`)"))?,
+                (None, Some(output)) => {
+                    adhoc = preset::adhoc(output);
+                    &adhoc
+                }
+                (None, None) => unreachable!("clap requires --preset or --to"),
+            };
             Ok(convert_all(p, files, output_dir.as_deref(), cfg.max_simultaneous, json))
         }
         Cmd::List { files } => {

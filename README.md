@@ -70,6 +70,7 @@ Every menu ends with **Configure presets…**, which opens the settings window (
 file-converter list [FILES…]                  # presets (accepting all FILES)
 file-converter convert --preset "To Mp4" a.mov b.avi
 file-converter convert --preset "To Mp3" -o out/ a.flac   # write into out/ instead
+file-converter convert --to webp a.png b.jpg   # by output type, default settings, no preset needed
 file-converter config                          # path of presets.toml
 file-converter --json list a.mov              # JSON: [{"name", "output", "inputs"}, …]
 file-converter --json convert --preset "To Mp3" a.flac

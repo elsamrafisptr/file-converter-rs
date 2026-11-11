@@ -7,6 +7,7 @@ All notable changes to File Converter. Also on the website: https://elsamrafispt
 ### Added
 - `--json` for `list` and `convert`: machine-readable output for scripts and agents.
 - `convert --output-dir DIR` (`-o`): write the converted files into another folder.
+- `convert --to TYPE` (mp4, mp3, jpg, …): convert with default settings, without a preset.
 
 ### Changed
 - `convert` prints the produced files on stdout (one per line) instead of stderr.
