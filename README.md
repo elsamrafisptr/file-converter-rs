@@ -70,9 +70,14 @@ Every menu ends with **Configure presets…**, which opens the settings window (
 file-converter list [FILES…]                  # presets (accepting all FILES)
 file-converter convert --preset "To Mp4" a.mov b.avi
 file-converter config                          # path of presets.toml
+file-converter --json list a.mov              # JSON: [{"name", "output", "inputs"}, …]
+file-converter --json convert --preset "To Mp3" a.flac
 ```
 
-Jobs run in parallel (`max_simultaneous`), with progress bars in a terminal and a desktop notification when done.
+Jobs run in parallel (`max_simultaneous`), with progress bars on stderr in a terminal.
+`convert` prints each produced file on stdout, one per line, and failures on stderr; the exit code is non-zero if any file failed.
+With `--json`, stdout holds one JSON document: `{"preset", "ok", "results": [{"input", "outputs"} or {"input", "error"}]}` for `convert`, `{"error"}` when the command itself fails.
+A desktop notification is shown only when started from the file manager (not from a terminal, and never with `--json`).
 
 ## Presets
 

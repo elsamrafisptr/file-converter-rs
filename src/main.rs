@@ -6,16 +6,25 @@ mod tools;
 
 use clap::{Parser, Subcommand};
 use indicatif::{MultiProgress, ProgressBar, ProgressStyle};
+use serde_json::json;
 use std::collections::VecDeque;
+use std::io::IsTerminal;
 use std::path::PathBuf;
 use std::process::ExitCode;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Mutex;
+
+/// No desktop notifications: run from a terminal or with `--json` (scripts, agents).
+static QUIET: AtomicBool = AtomicBool::new(false);
 
 /// Convert and compress files from your file manager's context menu.
 /// Without a command, opens the settings window.
 #[derive(Parser)]
 #[command(version)]
 struct Cli {
+    /// Print JSON on stdout (list, convert, errors), for scripts and agents.
+    #[arg(long, global = true)]
+    json: bool,
     #[command(subcommand)]
     cmd: Option<Cmd>,
 }
@@ -58,17 +67,23 @@ enum Cmd {
 }
 
 fn main() -> ExitCode {
-    match run(Cli::parse().cmd.unwrap_or(Cmd::Settings { files: vec![] })) {
+    let cli = Cli::parse();
+    QUIET.store(cli.json || from_shell(), Ordering::Relaxed);
+    match run(cli.cmd.unwrap_or(Cmd::Settings { files: vec![] }), cli.json) {
         Ok(code) => code,
         Err(e) => {
-            eprintln!("error: {e}");
+            if cli.json {
+                println!("{}", json!({ "error": e }));
+            } else {
+                eprintln!("error: {e}");
+            }
             notify("File Converter", &e);
             ExitCode::FAILURE
         }
     }
 }
 
-fn run(cmd: Cmd) -> Result<ExitCode, String> {
+fn run(cmd: Cmd, json: bool) -> Result<ExitCode, String> {
     let print = |msg: String| {
         println!("{msg}");
         ExitCode::SUCCESS
@@ -87,11 +102,18 @@ fn run(cmd: Cmd) -> Result<ExitCode, String> {
                 .iter()
                 .find(|p| p.name.eq_ignore_ascii_case(&preset))
                 .ok_or_else(|| format!("no preset named '{preset}' (see `file-converter list`)"))?;
-            Ok(convert_all(p, files, cfg.max_simultaneous))
+            Ok(convert_all(p, files, cfg.max_simultaneous, json))
         }
         Cmd::List { files } => {
-            for p in cfg.presets.iter().filter(|p| files.iter().all(|f| p.accepts(f))) {
-                println!("{}", p.name);
+            let matching = cfg.presets.iter().filter(|p| files.iter().all(|f| p.accepts(f)));
+            if json {
+                let list: Vec<_> =
+                    matching.map(|p| json!({ "name": p.name, "output": p.output, "inputs": p.inputs })).collect();
+                println!("{}", serde_json::Value::from(list));
+            } else {
+                for p in matching {
+                    println!("{}", p.name);
+                }
             }
             Ok(ExitCode::SUCCESS)
         }
@@ -106,7 +128,7 @@ fn run(cmd: Cmd) -> Result<ExitCode, String> {
                 return gui::run().map(|_| ExitCode::SUCCESS);
             }
             let p = cfg.presets.iter().find(|p| p.name == name).unwrap();
-            Ok(convert_all(p, files, cfg.max_simultaneous))
+            Ok(convert_all(p, files, cfg.max_simultaneous, json))
         }
         Cmd::Install { .. } => integrate::install(&cfg.presets).map(|mut msg| {
             let missing: Vec<String> = tools::missing().iter().map(|(t, why)| format!("{t} ({why})")).collect();
@@ -140,18 +162,36 @@ fn hide_console() {
     }
 }
 
-fn convert_all(p: &preset::Preset, files: Vec<PathBuf>, max: usize) -> ExitCode {
+/// Started from a shell rather than the file manager.
+fn from_shell() -> bool {
+    let tty = std::io::stdout().is_terminal() || std::io::stderr().is_terminal();
+    #[cfg(windows)]
+    {
+        extern "system" {
+            fn GetConsoleProcessList(list: *mut u32, count: u32) -> u32;
+        }
+        let mut ids = [0u32; 2];
+        // Explorer gives a console-subsystem exe a console of its own; a shell shares its console.
+        // SAFETY: the buffer holds `count` entries.
+        tty && unsafe { GetConsoleProcessList(ids.as_mut_ptr(), 2) } > 1
+    }
+    #[cfg(not(windows))]
+    tty
+}
+
+fn convert_all(p: &preset::Preset, files: Vec<PathBuf>, max: usize, json: bool) -> ExitCode {
     notify("File Converter", &format!("Converting {} file(s): {}", files.len(), p.name));
     let multi = MultiProgress::new();
     let style = ProgressStyle::with_template("{prefix:30!} [{bar:30}] {pos:>3}% {msg}").unwrap().progress_chars("=> ");
-    let queue: Mutex<VecDeque<(PathBuf, ProgressBar)>> = Mutex::new(
+    let queue: Mutex<VecDeque<(usize, PathBuf, ProgressBar)>> = Mutex::new(
         files
             .iter()
-            .map(|f| {
+            .enumerate()
+            .map(|(i, f)| {
                 let bar = multi.add(ProgressBar::new(100).with_style(style.clone()));
                 bar.set_prefix(f.file_name().unwrap_or_default().to_string_lossy().into_owned());
                 bar.set_message("waiting");
-                (f.clone(), bar)
+                (i, f.clone(), bar)
             })
             .collect(),
     );
@@ -159,34 +199,46 @@ fn convert_all(p: &preset::Preset, files: Vec<PathBuf>, max: usize) -> ExitCode 
     std::thread::scope(|s| {
         for _ in 0..max.clamp(1, files.len()) {
             s.spawn(|| loop {
-                let Some((file, bar)) = queue.lock().unwrap().pop_front() else { break };
+                let Some((i, file, bar)) = queue.lock().unwrap().pop_front() else { break };
                 let res = convert::convert(&file, p, &bar);
                 match &res {
                     Ok(_) => bar.finish_with_message("done"),
                     Err(_) => bar.abandon_with_message("failed"),
                 }
-                results.lock().unwrap().push((file, res));
+                results.lock().unwrap().push((i, file, res));
             });
         }
     });
 
-    let results = results.into_inner().unwrap();
-    let failed: Vec<_> = results.iter().filter(|(_, r)| r.is_err()).collect();
-    for (file, res) in &results {
-        match res {
-            Ok(outs) => {
-                for o in outs {
-                    eprintln!("ok   {} -> {}", file.display(), o.display());
-                }
+    let mut results = results.into_inner().unwrap();
+    results.sort_by_key(|(i, ..)| *i); // report in argument order, not completion order
+    let failed: Vec<_> = results.iter().filter(|(_, _, r)| r.is_err()).collect();
+    if json {
+        let items: Vec<_> = results
+            .iter()
+            .map(|(_, file, res)| match res {
+                Ok(outs) => json!({
+                    "input": file.display().to_string(),
+                    "outputs": outs.iter().map(|o| o.display().to_string()).collect::<Vec<_>>(),
+                }),
+                Err(e) => json!({ "input": file.display().to_string(), "error": e }),
+            })
+            .collect();
+        println!("{}", json!({ "preset": p.name, "ok": failed.is_empty(), "results": items }));
+    } else {
+        // Produced files on stdout (one per line, pipeable); failures on stderr.
+        for (_, file, res) in &results {
+            match res {
+                Ok(outs) => outs.iter().for_each(|o| println!("{}", o.display())),
+                Err(e) => eprintln!("FAIL {}: {e}", file.display()),
             }
-            Err(e) => eprintln!("FAIL {}: {e}", file.display()),
         }
     }
     if failed.is_empty() {
         notify("File Converter", &format!("{} file(s) converted: {}", results.len(), p.name));
         ExitCode::SUCCESS
     } else {
-        let (file, err) = failed[0];
+        let (_, file, err) = failed[0];
         let first = format!("{}: {}", file.display(), err.as_ref().unwrap_err());
         notify(&format!("File Converter: {} of {} failed", failed.len(), results.len()), &first);
         ExitCode::FAILURE
@@ -195,6 +247,9 @@ fn convert_all(p: &preset::Preset, files: Vec<PathBuf>, max: usize) -> ExitCode 
 
 /// Desktop notification; failures are ignored (no notification daemon, headless, ...).
 fn notify(summary: &str, body: &str) {
+    if QUIET.load(Ordering::Relaxed) {
+        return;
+    }
     let body: String = body.chars().take(400).collect();
     #[cfg(target_os = "macos")]
     {

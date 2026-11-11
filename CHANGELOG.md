@@ -2,6 +2,15 @@
 
 All notable changes to File Converter. Also on the website: https://elsamrafisptr.github.io/file-converter-rs/changelog.html
 
+## Unreleased
+
+### Added
+- `--json` for `list` and `convert`: machine-readable output for scripts and agents.
+
+### Changed
+- `convert` prints the produced files on stdout (one per line) instead of stderr.
+- No desktop notifications when run from a terminal or with `--json`.
+
 ## 0.1.2 — 2026-11-06
 
 ### Fixed
