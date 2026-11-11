@@ -41,6 +41,9 @@ enum Cmd {
         /// Write the converted files into this folder instead of the preset's location.
         #[arg(long, short)]
         output_dir: Option<PathBuf>,
+        /// Files converted at the same time (default: `max_simultaneous` from presets.toml).
+        #[arg(long, short)]
+        jobs: Option<usize>,
         #[arg(required = true)]
         files: Vec<PathBuf>,
     },
@@ -111,7 +114,7 @@ fn run(cmd: Cmd, json: bool) -> Result<ExitCode, String> {
     }
     let cfg = preset::load()?;
     match cmd {
-        Cmd::Convert { preset, to, output_dir, files } => {
+        Cmd::Convert { preset, to, output_dir, jobs, files } => {
             let adhoc;
             let p = match (preset, to) {
                 (Some(name), _) => cfg
@@ -125,7 +128,7 @@ fn run(cmd: Cmd, json: bool) -> Result<ExitCode, String> {
                 }
                 (None, None) => unreachable!("clap requires --preset or --to"),
             };
-            Ok(convert_all(p, files, output_dir.as_deref(), cfg.max_simultaneous, json))
+            Ok(convert_all(p, files, output_dir.as_deref(), jobs.unwrap_or(cfg.max_simultaneous), json))
         }
         Cmd::List { files } => {
             let matching = cfg.presets.iter().filter(|p| files.iter().all(|f| p.accepts(f)));

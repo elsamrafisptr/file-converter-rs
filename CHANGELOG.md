@@ -9,6 +9,7 @@ All notable changes to File Converter. Also on the website: https://elsamrafispt
 - `convert --output-dir DIR` (`-o`): write the converted files into another folder.
 - `convert --to TYPE` (mp4, mp3, jpg, …): convert with default settings, without a preset.
 - `file-converter check`: lists missing converters and the command that installs them (also with `--json`).
+- `convert --jobs N` (`-j`): how many files to convert at the same time, for this run.
 
 ### Changed
 - `convert` prints the produced files on stdout (one per line) instead of stderr.
