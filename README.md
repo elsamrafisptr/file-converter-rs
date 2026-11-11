@@ -72,6 +72,7 @@ file-converter convert --preset "To Mp4" a.mov b.avi
 file-converter convert --preset "To Mp3" -o out/ a.flac   # write into out/ instead
 file-converter convert --to webp a.png b.jpg   # by output type, default settings, no preset needed
 file-converter convert --to mp3 -j 4 *.flac     # 4 files at a time (default: max_simultaneous)
+file-converter convert --to mp4 --dry-run a.mov  # print the files it would write, convert nothing
 file-converter config                          # path of presets.toml
 file-converter check                           # missing converters + install command; exit 1 if a required one is missing
 file-converter --json list a.mov              # JSON: [{"name", "output", "inputs"}, …]

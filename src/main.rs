@@ -44,6 +44,9 @@ enum Cmd {
         /// Files converted at the same time (default: `max_simultaneous` from presets.toml).
         #[arg(long, short)]
         jobs: Option<usize>,
+        /// Print the files that would be written, without converting.
+        #[arg(long)]
+        dry_run: bool,
         #[arg(required = true)]
         files: Vec<PathBuf>,
     },
@@ -114,7 +117,7 @@ fn run(cmd: Cmd, json: bool) -> Result<ExitCode, String> {
     }
     let cfg = preset::load()?;
     match cmd {
-        Cmd::Convert { preset, to, output_dir, jobs, files } => {
+        Cmd::Convert { preset, to, output_dir, jobs, dry_run, files } => {
             let adhoc;
             let p = match (preset, to) {
                 (Some(name), _) => cfg
@@ -128,6 +131,9 @@ fn run(cmd: Cmd, json: bool) -> Result<ExitCode, String> {
                 }
                 (None, None) => unreachable!("clap requires --preset or --to"),
             };
+            if dry_run {
+                return Ok(preview(p, &files, output_dir.as_deref(), json));
+            }
             Ok(convert_all(p, files, output_dir.as_deref(), jobs.unwrap_or(cfg.max_simultaneous), json))
         }
         Cmd::List { files } => {
@@ -192,6 +198,44 @@ fn run(cmd: Cmd, json: bool) -> Result<ExitCode, String> {
             hide_console();
             gui::run().map(|_| ExitCode::SUCCESS)
         }
+    }
+}
+
+/// `convert --dry-run`: the planned output of each file; nothing is written.
+// shortcut: inputs sharing an output name (a.mov, a.avi → a.mp4) all show it; the real run numbers them `a (2).mp4`.
+fn preview(p: &preset::Preset, files: &[PathBuf], out_dir: Option<&std::path::Path>, json: bool) -> ExitCode {
+    let plans: Vec<_> = files.iter().map(|f| (f, convert::plan(f, p, out_dir))).collect();
+    let ok = plans.iter().all(|(_, r)| r.is_ok());
+    if json {
+        let items: Vec<_> = plans
+            .iter()
+            .map(|(file, res)| match res {
+                Ok((_, out, paged)) => json!({
+                    "input": file.display().to_string(),
+                    "outputs": [out.display().to_string()],
+                    "paged": paged,
+                }),
+                Err(e) => json!({ "input": file.display().to_string(), "error": e }),
+            })
+            .collect();
+        println!("{}", json!({ "preset": p.name, "ok": ok, "dry_run": true, "results": items }));
+    } else {
+        for (file, res) in &plans {
+            match res {
+                Ok((_, out, paged)) => {
+                    println!("{}", out.display());
+                    if *paged {
+                        eprintln!("  (one file per page: name-1.png, name-2.png, …)");
+                    }
+                }
+                Err(e) => eprintln!("FAIL {}: {e}", file.display()),
+            }
+        }
+    }
+    if ok {
+        ExitCode::SUCCESS
+    } else {
+        ExitCode::FAILURE
     }
 }
 
