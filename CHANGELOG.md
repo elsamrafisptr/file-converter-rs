@@ -2,7 +2,7 @@
 
 All notable changes to File Converter. Also on the website: https://elsamrafisptr.github.io/file-converter-rs/changelog.html
 
-## Unreleased
+## 0.1.3 — 2026-11-11
 
 ### Added
 - `--json` for `list` and `convert`: machine-readable output for scripts and agents.
