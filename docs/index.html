@@ -231,7 +231,10 @@
 				<summary>Can I use it from the terminal?</summary>
 				<pre><code>file-converter list                         # show all presets
 file-converter convert --preset "To Mp4" a.mov b.avi
+file-converter convert --to mp3 -o out song.flac   # by file type, into a folder
+file-converter check                        # which converters are missing
 file-converter settings                     # open the settings window</code></pre>
+				<p>Add <code>--json</code> for output that scripts and AI agents can read. <code>file-converter --help</code> lists every option.</p>
 			</details>
 		</div>
 	</div>

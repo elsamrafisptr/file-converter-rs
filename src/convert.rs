@@ -414,30 +414,41 @@ fn convert_inner(input: &Path, p: &Preset, output: &Path, bar: &ProgressBar) -> 
     Ok(vec![output.to_path_buf()])
 }
 
-/// Full job: output path, conversion, post-conversion action on the input.
-pub fn convert(input: &Path, p: &Preset, bar: &ProgressBar) -> R<Vec<PathBuf>> {
-    let abs = std::path::absolute(input).map_err(|e| e.to_string())?;
-    let input = abs.as_path();
+/// Where a job will write, without touching any file: (absolute input, output, paged).
+/// Paged output (PDF/Office → PNG) is the base name: pages become `name-1.png`, `name-2.png`, …
+pub fn plan(input: &Path, p: &Preset, out_dir: Option<&Path>) -> R<(PathBuf, PathBuf, bool)> {
+    let input = std::path::absolute(input).map_err(|e| e.to_string())?;
     if !input.is_file() {
         return Err("not a file".into());
     }
-    if !p.accepts(input) {
-        return Err(format!("preset '{}' does not accept .{} files", p.name, ext_of(input)));
+    if !p.accepts(&input) {
+        return Err(format!("preset '{}' does not accept .{} files", p.name, ext_of(&input)));
     }
-    let wanted = crate::preset::output_path(input, p);
-    if let Some(dir) = wanted.parent() {
+    let mut wanted = crate::preset::output_path(&input, p);
+    if let Some(dir) = out_dir {
+        wanted = std::path::absolute(dir).map_err(|e| e.to_string())?.join(wanted.file_name().unwrap());
+    }
+    // Paged output never writes `wanted` itself; each page is made unique instead.
+    let paged = p.output == Output::Png && (ext_of(&input) == "pdf" || OFFICE.contains(&ext_of(&input).as_str()));
+    // An input that will be removed anyway is moved aside, so the output takes its exact name.
+    let replaces_input = p.o.post_action != PostAction::None && wanted == input;
+    let output = if paged || replaces_input { wanted } else { crate::preset::unique_path(wanted) };
+    Ok((input, output, paged))
+}
+
+/// Full job: output path (in `out_dir` if given), conversion, post-conversion action on the input.
+pub fn convert(input: &Path, p: &Preset, out_dir: Option<&Path>, bar: &ProgressBar) -> R<Vec<PathBuf>> {
+    let (abs, output, paged) = plan(input, p, out_dir)?;
+    let input = abs.as_path();
+    if let Some(dir) = output.parent() {
         std::fs::create_dir_all(dir).map_err(|e| format!("{}: {e}", dir.display()))?;
     }
-    // If the input will be removed anyway, move it aside so the output can take its exact name.
     let mut src = input.to_path_buf();
-    if p.o.post_action != PostAction::None && wanted == input {
+    if output == input {
         let stem = input.file_stem().unwrap().to_string_lossy();
         src = crate::preset::unique_path(input.with_file_name(format!("{stem}_TEMP.{}", ext_of(input))));
         move_file(input, &src)?;
     }
-    // Paged output never writes `wanted` itself; each `name-N.png` page is made unique instead.
-    let paged = p.output == Output::Png && (ext_of(input) == "pdf" || OFFICE.contains(&ext_of(input).as_str()));
-    let output = if paged { wanted } else { crate::preset::unique_path(wanted) };
     let res = convert_inner(&src, p, &output, bar);
     match (&res, p.o.post_action) {
         (Err(_), _) | (Ok(_), PostAction::None) => {

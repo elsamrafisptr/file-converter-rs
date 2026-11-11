@@ -2,6 +2,20 @@
 
 All notable changes to File Converter. Also on the website: https://elsamrafisptr.github.io/file-converter-rs/changelog.html
 
+## 0.1.3 — 2026-11-11
+
+### Added
+- `--json` for `list` and `convert`: machine-readable output for scripts and agents.
+- `convert --output-dir DIR` (`-o`): write the converted files into another folder.
+- `convert --to TYPE` (mp4, mp3, jpg, …): convert with default settings, without a preset.
+- `file-converter check`: lists missing converters and the command that installs them (also with `--json`).
+- `convert --jobs N` (`-j`): how many files to convert at the same time, for this run.
+- `convert --dry-run`: prints the files a conversion would write, without converting.
+
+### Changed
+- `convert` prints the produced files on stdout (one per line) instead of stderr.
+- No desktop notifications when run from a terminal or with `--json`.
+
 ## 0.1.2 — 2026-11-06
 
 ### Fixed
