@@ -35,6 +35,9 @@ enum Cmd {
     Convert {
         #[arg(long, alias = "conversion-preset")]
         preset: String,
+        /// Write the converted files into this folder instead of the preset's location.
+        #[arg(long, short)]
+        output_dir: Option<PathBuf>,
         #[arg(required = true)]
         files: Vec<PathBuf>,
     },
@@ -96,13 +99,13 @@ fn run(cmd: Cmd, json: bool) -> Result<ExitCode, String> {
     }
     let cfg = preset::load()?;
     match cmd {
-        Cmd::Convert { preset, files } => {
+        Cmd::Convert { preset, output_dir, files } => {
             let p = cfg
                 .presets
                 .iter()
                 .find(|p| p.name.eq_ignore_ascii_case(&preset))
                 .ok_or_else(|| format!("no preset named '{preset}' (see `file-converter list`)"))?;
-            Ok(convert_all(p, files, cfg.max_simultaneous, json))
+            Ok(convert_all(p, files, output_dir.as_deref(), cfg.max_simultaneous, json))
         }
         Cmd::List { files } => {
             let matching = cfg.presets.iter().filter(|p| files.iter().all(|f| p.accepts(f)));
@@ -128,7 +131,7 @@ fn run(cmd: Cmd, json: bool) -> Result<ExitCode, String> {
                 return gui::run().map(|_| ExitCode::SUCCESS);
             }
             let p = cfg.presets.iter().find(|p| p.name == name).unwrap();
-            Ok(convert_all(p, files, cfg.max_simultaneous, json))
+            Ok(convert_all(p, files, None, cfg.max_simultaneous, json))
         }
         Cmd::Install { .. } => integrate::install(&cfg.presets).map(|mut msg| {
             let missing: Vec<String> = tools::missing().iter().map(|(t, why)| format!("{t} ({why})")).collect();
@@ -179,7 +182,13 @@ fn from_shell() -> bool {
     tty
 }
 
-fn convert_all(p: &preset::Preset, files: Vec<PathBuf>, max: usize, json: bool) -> ExitCode {
+fn convert_all(
+    p: &preset::Preset,
+    files: Vec<PathBuf>,
+    out_dir: Option<&std::path::Path>,
+    max: usize,
+    json: bool,
+) -> ExitCode {
     notify("File Converter", &format!("Converting {} file(s): {}", files.len(), p.name));
     let multi = MultiProgress::new();
     let style = ProgressStyle::with_template("{prefix:30!} [{bar:30}] {pos:>3}% {msg}").unwrap().progress_chars("=> ");
@@ -200,7 +209,7 @@ fn convert_all(p: &preset::Preset, files: Vec<PathBuf>, max: usize, json: bool) 
         for _ in 0..max.clamp(1, files.len()) {
             s.spawn(|| loop {
                 let Some((i, file, bar)) = queue.lock().unwrap().pop_front() else { break };
-                let res = convert::convert(&file, p, &bar);
+                let res = convert::convert(&file, p, out_dir, &bar);
                 match &res {
                     Ok(_) => bar.finish_with_message("done"),
                     Err(_) => bar.abandon_with_message("failed"),

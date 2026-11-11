@@ -414,8 +414,8 @@ fn convert_inner(input: &Path, p: &Preset, output: &Path, bar: &ProgressBar) -> 
     Ok(vec![output.to_path_buf()])
 }
 
-/// Full job: output path, conversion, post-conversion action on the input.
-pub fn convert(input: &Path, p: &Preset, bar: &ProgressBar) -> R<Vec<PathBuf>> {
+/// Full job: output path (in `out_dir` if given), conversion, post-conversion action on the input.
+pub fn convert(input: &Path, p: &Preset, out_dir: Option<&Path>, bar: &ProgressBar) -> R<Vec<PathBuf>> {
     let abs = std::path::absolute(input).map_err(|e| e.to_string())?;
     let input = abs.as_path();
     if !input.is_file() {
@@ -424,7 +424,10 @@ pub fn convert(input: &Path, p: &Preset, bar: &ProgressBar) -> R<Vec<PathBuf>> {
     if !p.accepts(input) {
         return Err(format!("preset '{}' does not accept .{} files", p.name, ext_of(input)));
     }
-    let wanted = crate::preset::output_path(input, p);
+    let mut wanted = crate::preset::output_path(input, p);
+    if let Some(dir) = out_dir {
+        wanted = dir.join(wanted.file_name().unwrap());
+    }
     if let Some(dir) = wanted.parent() {
         std::fs::create_dir_all(dir).map_err(|e| format!("{}: {e}", dir.display()))?;
     }
