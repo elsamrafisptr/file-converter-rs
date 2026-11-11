@@ -52,9 +52,28 @@
 <section class="wide">
 	<div class="wrap">
 		<div>
-			<article class="release latest" id="v0.1.2">
-				<h3>Version 0.1.2 <span class="badge">Latest</span></h3>
-				<p class="date">6 November 2026 · <a href="download.html">Download</a> · <a href="https://github.com/elsamrafisptr/file-converter-rs/releases/tag/v0.1.2">Release on GitHub</a></p>
+			<article class="release latest" id="v0.1.3">
+				<h3>Version 0.1.3 <span class="badge">Latest</span></h3>
+				<p class="date">11 November 2026 · <a href="download.html">Download</a> · <a href="https://github.com/elsamrafisptr/file-converter-rs/releases/tag/v0.1.3">Release on GitHub</a></p>
+				<h4>Added</h4>
+				<ul>
+					<li><code>--json</code> for <code>list</code> and <code>convert</code>: output that scripts and AI agents can read.</li>
+					<li><code>convert --to mp3</code> (or mp4, jpg, …): convert by file type with default settings, no preset needed.</li>
+					<li><code>convert --output-dir</code> (<code>-o</code>): put the converted files in another folder.</li>
+					<li><code>convert --jobs</code> (<code>-j</code>): how many files to convert at the same time.</li>
+					<li><code>convert --dry-run</code>: show the files a conversion would make, without converting.</li>
+					<li><code>file-converter check</code>: lists missing converters and the command that installs them.</li>
+				</ul>
+				<h4>Changed</h4>
+				<ul>
+					<li>In the terminal, <code>convert</code> prints the files it made, one per line.</li>
+					<li>No desktop notifications when run from a terminal or with <code>--json</code>. The right-click menu still shows them.</li>
+				</ul>
+			</article>
+
+			<article class="release" id="v0.1.2">
+				<h3>Version 0.1.2</h3>
+				<p class="date">6 November 2026 · <a href="https://github.com/elsamrafisptr/file-converter-rs/releases/tag/v0.1.2">Release on GitHub</a></p>
 				<h4>Fixed</h4>
 				<ul>
 					<li>Linux (Dolphin): <b>Configure presets…</b> in the right-click menu opened nothing. It now opens the settings window, once, however many files are selected.</li>
